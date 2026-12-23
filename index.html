@@ -96,27 +96,7 @@ function draw(c,scale){
   c.drawImage(overImg,OVER_X,OVER_Y);
   c.restore();
 }
-function render(){ if(baseImg.complete&&overImg.complete) draw(ctx,0.5); prepareDownload(); }
-// Pre-generate the finished card as a real downloadable file whenever the
-// photo/position/zoom settles, so the Download link is ready before the
-// click and the browser downloads it natively in one tap.
-let downloadUrl='', downloadReady=false, prepareTimer=null;
-function prepareDownload(){
-  if(!photo) return;
-  downloadReady=false;
-  clearTimeout(prepareTimer);
-  prepareTimer=setTimeout(()=>{
-    const out=document.createElement('canvas'); out.width=W; out.height=H;
-    draw(out.getContext('2d'),1);
-    out.toBlob(blob=>{
-      if(!blob) return;
-      if(downloadUrl) URL.revokeObjectURL(downloadUrl);
-      downloadUrl=URL.createObjectURL(blob);
-      downloadBtn.href=downloadUrl;
-      downloadReady=true;
-    },'image/jpeg',0.92);
-  },350);
-}
+function render(){ if(baseImg.complete&&overImg.complete) draw(ctx,0.5); }
 baseImg.onload=render; overImg.onload=render;
 
 function openPicker(){ fileInput.click(); }
@@ -190,14 +170,50 @@ canvas.addEventListener('wheel',e=>{
   zoomInput.value=zoom; render();
 },{passive:false});
 
-downloadBtn.addEventListener('click',e=>{
-  if(!photo){ e.preventDefault(); return; }
-  if(downloadReady) return; // href already holds the finished file: native download
-  // Clicked before pre-generation finished: build it now and let this
-  // same click download it.
-  const out=document.createElement('canvas'); out.width=W; out.height=H;
-  draw(out.getContext('2d'),1);
-  downloadBtn.href=out.toDataURL('image/jpeg',0.92);
+let isDownloading=false;
+downloadBtn.addEventListener('click',async e=>{
+  e.preventDefault();
+  if(!photo || isDownloading) return;
+
+  isDownloading=true;
+  const originalText=downloadBtn.textContent;
+  downloadBtn.textContent='তৈরি হচ্ছে...';
+  downloadBtn.style.pointerEvents='none';
+
+  try{
+    const out=document.createElement('canvas');
+    out.width=W;
+    out.height=H;
+    const outCtx=out.getContext('2d');
+    if(!outCtx) throw new Error('Canvas is not supported');
+
+    draw(outCtx,1);
+
+    const blob=await new Promise((resolve,reject)=>{
+      out.toBlob(result=>{
+        if(result) resolve(result);
+        else reject(new Error('ফাইল তৈরি করা যায়নি'));
+      },'image/jpeg',0.92);
+    });
+
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download='him-utsab-photocard.jpg';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    // Give the browser time to start the download before releasing the URL.
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(err){
+    console.error('Photocard download failed:',err);
+    alert('ডাউনলোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।');
+  }finally{
+    isDownloading=false;
+    downloadBtn.textContent=originalText;
+    downloadBtn.style.pointerEvents='';
+  }
 });
 </script>
 </body>
